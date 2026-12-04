@@ -135,11 +135,24 @@ class AdminController extends Controller
                 ];
             })->values();
 
+        $pilot = [
+            'target_vendors'   => 20,
+            'target_buyers'    => 100,
+            'target_orders'    => 30,
+            'vendors'          => User::where('role', 'vendeur')->count(),
+            'buyers'           => User::where('role', 'client')->count(),
+            'orders_pilot'     => Order::count(),
+            'orders_delivered' => Order::where('status', 'livree')->count(),
+            'reports_total'    => Report::count(),
+            'reports_open'     => Report::where('status', 'nouveau')->count(),
+        ];
+
         return response()->json([
             'stats' => [
                 'revenue'        => (int) Order::whereIn('status', $paid)->sum('total'),
                 'revenue_today'  => (int) Order::whereIn('status', $paid)->where('created_at', '>=', $today)->sum('total'),
                 'orders_today'   => Order::where('created_at', '>=', $today)->count(),
+                'orders_total'   => Order::count(),
                 'orders_pending' => Order::where('status', 'en_attente')->count(),
                 'in_delivery'    => Order::where('status', 'en_livraison')->count(),
                 'delivered'      => Order::where('status', 'livree')->count(),
@@ -161,10 +174,12 @@ class AdminController extends Controller
                 'commissions_revenue'        => (int) Commission::where('status', 'payee')->sum('amount'),
                 'commission_rate'            => CommissionService::rate(),
                 'reports_new'    => Report::where('status', 'nouveau')->count(),
+                'reports_total'  => Report::count(),
                 'blocked'        => User::whereNotNull('blocked_at')->count(),
                 'stock_low'      => Product::whereBetween('stock', [1, 3])->count(),
                 'stock_out'      => Product::where('stock', '<=', 0)->count(),
             ],
+            'pilot' => $pilot,
             'serie'         => $serie,
             'top_boutiques' => $topBoutiques,
             'vendeurs'      => $vendeurs,

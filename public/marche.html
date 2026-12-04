@@ -993,6 +993,8 @@ async function viewStore(id){
         '<a class="btn small ghost" style="text-decoration:none" target="_blank" rel="noopener" ' +
           'href="https://wa.me/'+esc(tel.replace(/^\+/, ''))+'">💬 WhatsApp</a></div>' : '') +
     '</div>' +
+    '<div class="card" style="background:#F7FAF7"><b>🛡️ Confiance & qualité</b>' +
+      '<div class="muted" style="margin-top:4px">Vendeur identifié · commande suivie · paiement déclaré · réclamation/retour possible depuis vos commandes.</div></div>' +
     '<div class="sec-title"><h3>Produits de '+esc(s.name)+'</h3><span>'+prods.length+'</span></div>' +
     '<div class="grid">' + (prods.length ? prods.map(p => prodCard(p, true)).join('')
       : '<div class="empty" style="grid-column:1/-1">Aucun produit pour l\'instant.</div>') + '</div>';
@@ -1332,15 +1334,18 @@ async function viewOrder(id){
       (o.status === 'en_attente'
         ? '<button class="btn red" style="margin-top:10px" onclick="app.cancelOrder('+o.id+')">🛑 Annuler ma commande</button>'
         : '') +
+      (o.status === 'livree'
+        ? '<button class="btn ghost" style="margin-top:10px" onclick="app.askReturn('+o.id+')">↩️ Demander un retour / remboursement</button>'
+        : '') +
     '</div>' +
     payBlock(o) +
     clientReportsHTML(o.reports) +
     '<div class="card">' +
-      '<b>Un problème avec cette commande ?</b>' +
-      '<div class="muted" style="margin:4px 0 8px">Produit non conforme, vendeur injoignable, livraison… ' +
-        'Votre message part directement au responsable du marché, et le vendeur reçoit un SMS d\'alerte. ' +
-        'Le responsable peut annuler la commande et intervenir entre vous et le vendeur.</div>' +
-      '<input id="r-msg" placeholder="Expliquez le problème (5 caractères min.)">' +
+      '<b>Un problème ou un retour ?</b>' +
+      '<div class="muted" style="margin:4px 0 8px">Produit non conforme, vendeur injoignable, livraison, retour… ' +
+        'Votre message part directement au responsable du marché, et le vendeur reçoit une alerte. ' +
+        'Le responsable peut intervenir, annuler ou organiser un retour.</div>' +
+      '<input id="r-msg" placeholder="Expliquez le problème ou la demande de retour (5 caractères min.)">' +
       '<div class="err" id="r-err" style="display:none"></div>' +
       '<button class="btn ghost" onclick="app.reportOrder('+o.id+')">🚨 Envoyer au responsable du marché</button>' +
     '</div>';
@@ -1379,6 +1384,16 @@ app.cancelOrder = async id => {
   try{
     await api('orders/' + id + '/cancel', {method:'POST'});
     toast('✓ Commande annulée. Le vendeur est prévenu.');
+    viewOrder(id);
+  }catch(e){ toast(e.message); }
+};
+
+app.askReturn = async id => {
+  const msg = prompt('Expliquez la raison du retour / remboursement (taille, défaut, produit non conforme…) :');
+  if (!msg || msg.trim().length < 5) return;
+  try{
+    await api('orders/' + id + '/report', {method:'POST', body:{message: 'Demande de retour : ' + msg.trim()}});
+    toast('✓ Demande de retour envoyée au responsable.');
     viewOrder(id);
   }catch(e){ toast(e.message); }
 };
@@ -1552,6 +1567,7 @@ function viewLogin(){
       '<div style="font-size:52px">🛍️</div>' +
       '<h2>Marketplace Mali</h2>' +
       '<div class="muted">La marketplace des vendeurs de Bamako</div>' +
+      '<div class="muted" style="margin-top:4px;font-size:12px">Artisans & commerçants de Bamako et des régions · livraison · paiement sécurisé</div>' +
     '</div>' +
     '<div class="card">' +
       '<label>Adresse e-mail</label>' +
@@ -2485,8 +2501,17 @@ async function adminDashboard(){
   }
 
   const s   = d.stats || {};
+  const p   = d.pilot || {};
   const kpi = (ic, val, label) =>
     '<div class="kpi"><div class="ic">' + ic + '</div><b>' + val + '</b><span>' + label + '</span></div>';
+  const meter = (label, val, target, icon) => {
+    const v = +val || 0, t = +target || 1;
+    const pct = Math.min(100, Math.round(v * 100 / t));
+    return '<div class="dash-row"><span>'+icon+' '+esc(label)+' <span class="muted">· objectif '+t+'</span></span>' +
+      '<span class="r">'+v+' / '+t+' ('+pct+' %)</span></div>' +
+      '<div style="height:8px;background:#E8EFE8;border-radius:99px;overflow:hidden;margin:4px 0 10px">' +
+      '<div style="height:8px;width:'+pct+'%;background:'+(pct>=100?'#15803D':'#0A7A2F')+';border-radius:99px"></div></div>';
+  };
 
   const alertes = [];
   if (s.commissions_to_verify_count) alertes.push('💰 <b>' + fcfa(s.commissions_to_verify) + '</b> de commissions déclarées à vérifier (' +
@@ -2509,9 +2534,23 @@ async function adminDashboard(){
     '<div class="dash-row"><span><b>' + esc(o.reference) + '</b> · ' + esc(o.user && o.user.name || 'Client') + '</span>' +
     '<span class="r">' + fcfa(o.total) + '</span></div>').join('');
 
+  const reportsTotal = s.reports_total || 0;
+  const ordersPilot  = (p.orders_pilot || 0) || (s.orders_total || 0) || 0;
+  const reclamRate   = ordersPilot ? Math.round(reportsTotal * 1000 / ordersPilot) / 10 : 0;
+  const pilotCard = '<div class="card">' +
+    '<b>🎯 Pilote marketplace (Bamako & régions)</b>' +
+    '<div class="muted" style="margin:4px 0 10px">Objectif : 20 vendeurs, 100 acheteurs, 30 commandes pilotes — suivi des réclamations.</div>' +
+    meter('Vendeurs inscrits', p.vendors || s.vendors || 0, p.target_vendors || 20, '🏪') +
+    meter('Acheteurs potentiels (clients)', p.buyers || s.clients || 0, p.target_buyers || 100, '👥') +
+    meter('Commandes pilotes', ordersPilot, p.target_orders || 30, '📦') +
+    '<div class="dash-row"><span>🚨 Réclamations</span><span class="r"><b>' + reportsTotal + '</b> au total · ' + (s.reports_new || 0) + ' en attente</span></div>' +
+    '<div class="dash-row"><span>📉 Taux de réclamation</span><span class="r">' + reclamRate + ' % (' + reportsTotal + ' / ' + (ordersPilot || 0) + ' commandes)</span></div>' +
+  '</div>';
+
   $('#app').innerHTML =
     '<h2>📊 Tableau de bord du marché</h2>' +
-    '<div class="muted" style="margin:-6px 0 12px">' + ddate(new Date().toISOString()) + '</div>' +
+    '<div class="muted" style="margin:-6px 0 12px">Bamako &amp; régions — ' + ddate(new Date().toISOString()) + '</div>' +
+    pilotCard +
 
     '<div class="kpis">' +
       kpi('💰', fcfa(s.revenue_today || 0), 'Ventes du jour') +
